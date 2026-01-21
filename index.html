@@ -1,0 +1,589 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Monopoly - Debt Account</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <!-- Modal Popup -->
+    <div class="modal-overlay" id="modalOverlay">
+      <div class="modal-content">
+        <div class="modal-title" id="modalTitle">Alert</div>
+        <div class="modal-message" id="modalMessage"></div>
+        <input
+          type="text"
+          class="modal-input"
+          id="modalInput"
+          style="display: none"
+        />
+        <div class="modal-buttons" id="modalButtons"></div>
+      </div>
+    </div>
+
+    <div class="container">
+      <h1>💳 Monopoly Debt Accounts</h1>
+
+      <div class="accounts-section">
+        <div class="accounts-title">📋 Your Accounts</div>
+        <div class="account-input-row">
+          <input
+            type="text"
+            id="newAccountName"
+            placeholder="Enter account name"
+            maxlength="20"
+          />
+          <button onclick="createAccount()">+ New Account</button>
+        </div>
+        <div class="accounts-list" id="accountsList"></div>
+      </div>
+
+      <div class="total-debt">
+        <div class="total-debt-label" id="accountLabel">Total Debt</div>
+        <div class="total-debt-amount" id="totalDebt">$0.00</div>
+      </div>
+
+      <div class="people-section">
+        <div class="people-title">👥 Debts to People</div>
+        <div class="person-input-row">
+          <input
+            type="text"
+            id="personName"
+            placeholder="Enter person name"
+            maxlength="20"
+          />
+          <input
+            type="number"
+            id="personAmount"
+            placeholder="Amount"
+            step="0.01"
+            min="0"
+          />
+          <button onclick="addDebtToPerson()">+ Add</button>
+        </div>
+        <div id="personDebtsList"></div>
+      </div>
+    </div>
+
+    <script>
+      let accounts = {};
+      let currentAccount = null;
+
+      // Modal functions
+      function showAlert(title, message) {
+        document.getElementById("modalTitle").textContent = title;
+        document.getElementById("modalMessage").textContent = message;
+        document.getElementById("modalInput").style.display = "none";
+        document.getElementById("modalButtons").innerHTML = `
+          <button class="modal-btn modal-btn-primary" onclick="closeModal()">OK</button>
+        `;
+        document.getElementById("modalOverlay").classList.add("active");
+      }
+
+      function showConfirm(title, message, onConfirm) {
+        document.getElementById("modalTitle").textContent = title;
+        document.getElementById("modalMessage").textContent = message;
+        document.getElementById("modalInput").style.display = "none";
+        document.getElementById("modalButtons").innerHTML = `
+          <button class="modal-btn modal-btn-secondary" id="confirmCancelBtn">Cancel</button>
+          <button class="modal-btn modal-btn-danger" id="confirmDeleteBtn">Delete</button>
+        `;
+        document.getElementById("modalOverlay").classList.add("active");
+        window.confirmCallback = onConfirm;
+
+        // Remove old listeners to prevent duplicates
+        const cancelBtn = document.getElementById("confirmCancelBtn");
+        const deleteBtn = document.getElementById("confirmDeleteBtn");
+
+        cancelBtn.replaceWith(cancelBtn.cloneNode(true));
+        deleteBtn.replaceWith(deleteBtn.cloneNode(true));
+
+        // Add new listeners
+        document
+          .getElementById("confirmCancelBtn")
+          .addEventListener("click", closeModal);
+        document
+          .getElementById("confirmDeleteBtn")
+          .addEventListener("click", confirmAndClose);
+      }
+
+      function showPrompt(title, message, defaultValue, onConfirm) {
+        document.getElementById("modalTitle").textContent = title;
+        document.getElementById("modalMessage").textContent = message;
+        const input = document.getElementById("modalInput");
+        input.style.display = "block";
+        input.value = defaultValue;
+        input.focus();
+        document.getElementById("modalButtons").innerHTML = `
+          <button class="modal-btn modal-btn-secondary" id="promptCancelBtn">Cancel</button>
+          <button class="modal-btn modal-btn-primary" id="promptOkBtn">OK</button>
+        `;
+        document.getElementById("modalOverlay").classList.add("active");
+        window.promptCallback = onConfirm;
+
+        // Remove old listeners to prevent duplicates
+        const cancelBtn = document.getElementById("promptCancelBtn");
+        const okBtn = document.getElementById("promptOkBtn");
+
+        cancelBtn.replaceWith(cancelBtn.cloneNode(true));
+        okBtn.replaceWith(okBtn.cloneNode(true));
+
+        // Add new listeners
+        document
+          .getElementById("promptCancelBtn")
+          .addEventListener("click", closeModal);
+        document
+          .getElementById("promptOkBtn")
+          .addEventListener("click", promptAndClose);
+      }
+
+      function closeModal() {
+        document.getElementById("modalOverlay").classList.remove("active");
+        window.confirmCallback = null;
+        window.promptCallback = null;
+      }
+
+      function confirmAndClose() {
+        console.log("confirmAndClose called");
+        console.log("confirmCallback:", window.confirmCallback);
+
+        if (window.confirmCallback) {
+          console.log("Executing callback");
+          const callback = window.confirmCallback;
+          closeModal();
+          callback();
+        } else {
+          console.log("No callback found!");
+          closeModal();
+        }
+      }
+
+      function promptAndClose() {
+        console.log("promptAndClose called");
+        console.log("promptCallback:", window.promptCallback);
+
+        const value = document.getElementById("modalInput").value;
+
+        if (window.promptCallback) {
+          console.log("Executing callback with value:", value);
+          const callback = window.promptCallback;
+          closeModal();
+          callback(value);
+        } else {
+          console.log("No callback found!");
+          closeModal();
+        }
+      }
+
+      // Close modal when clicking outside
+      document
+        .getElementById("modalOverlay")
+        .addEventListener("click", function (e) {
+          if (e.target === this) {
+            closeModal();
+          }
+        });
+
+      // Load from localStorage
+      function loadData() {
+        const saved = localStorage.getItem("debtAccounts");
+        if (saved) {
+          accounts = JSON.parse(saved);
+        } else {
+          // Start with no accounts - user creates their own
+          accounts = {};
+        }
+
+        // Set current account to first available
+        const accountKeys = Object.keys(accounts);
+        if (accountKeys.length > 0) {
+          currentAccount = accountKeys[0];
+        } else {
+          currentAccount = null;
+        }
+
+        updateAccountsList();
+        updateDisplay();
+      }
+
+      // Save to localStorage
+      function saveData() {
+        localStorage.setItem("debtAccounts", JSON.stringify(accounts));
+      }
+
+      function createAccount() {
+        const nameInput = document.getElementById("newAccountName");
+        const name = nameInput.value.trim();
+
+        if (!name) {
+          showAlert("Input Required", "Please enter an account name");
+          return;
+        }
+
+        // Generate unique ID
+        const id = "acc_" + Date.now();
+
+        accounts[id] = {
+          name: name,
+          totalDebt: 0,
+          transactions: [],
+          peopleDebts: {},
+        };
+
+        currentAccount = id;
+        saveData();
+        updateAccountsList();
+        updateDisplay();
+        nameInput.value = "";
+      }
+
+      function switchAccount(accountId) {
+        currentAccount = accountId;
+        updateAccountsList();
+        updateDisplay();
+      }
+
+      function deleteAccount(accountId) {
+        console.log("deleteAccount called with:", accountId);
+        console.log("Total accounts:", Object.keys(accounts).length);
+
+        if (Object.keys(accounts).length <= 1) {
+          console.log("Cannot delete - only 1 account");
+          showAlert("Cannot Delete", "You must have at least one account!");
+          return;
+        }
+
+        console.log("Showing delete confirmation");
+        showConfirm(
+          "Delete Account",
+          "Are you sure you want to delete this account?",
+          function deleteAccountConfirmed() {
+            console.log("deleteAccountConfirmed callback executing");
+            console.log("Deleting account:", accountId);
+            delete accounts[accountId];
+            console.log(
+              "Account deleted. Remaining accounts:",
+              Object.keys(accounts),
+            );
+            // Switch to first available account
+            currentAccount = Object.keys(accounts)[0];
+            console.log("Switched to account:", currentAccount);
+            saveData();
+            console.log("Data saved");
+            updateAccountsList();
+            updateDisplay();
+            console.log("Display updated");
+          },
+        );
+      }
+
+      function updateAccountsList() {
+        const list = document.getElementById("accountsList");
+        list.innerHTML = Object.entries(accounts)
+          .map(
+            ([id, acc]) => `
+          <div style="display: flex; align-items: center; gap: 4px;" data-account-id="${id}">
+            <button 
+              class="account-btn ${id === currentAccount ? "active" : ""}"
+              data-action="switch"
+            >
+              ${acc.name}
+            </button>
+            ${Object.keys(accounts).length > 1 ? `<button class="account-delete" data-action="delete">×</button>` : ""}
+          </div>
+        `,
+          )
+          .join("");
+
+        // Add event listeners for account buttons
+        document.querySelectorAll("[data-account-id]").forEach((container) => {
+          const accountId = container.getAttribute("data-account-id");
+
+          // Switch account button
+          const switchBtn = container.querySelector('[data-action="switch"]');
+          if (switchBtn) {
+            switchBtn.addEventListener("click", function () {
+              switchAccount(accountId);
+            });
+          }
+
+          // Delete account button
+          const deleteBtn = container.querySelector('[data-action="delete"]');
+          if (deleteBtn) {
+            deleteBtn.addEventListener("click", function (e) {
+              e.stopPropagation();
+              deleteAccount(accountId);
+            });
+          }
+        });
+      }
+
+      function addDebt() {
+        const amount = parseFloat(document.getElementById("amountInput").value);
+        if (isNaN(amount) || amount <= 0) {
+          showAlert("Invalid Amount", "Please enter a valid amount");
+          return;
+        }
+
+        const account = accounts[currentAccount];
+        account.totalDebt += amount;
+        account.transactions.unshift({
+          type: "add",
+          amount: amount,
+          date: new Date().toLocaleString(),
+        });
+
+        saveData();
+        updateDisplay();
+        document.getElementById("amountInput").value = "";
+      }
+
+      function subtractDebt() {
+        const amount = parseFloat(document.getElementById("amountInput").value);
+        if (isNaN(amount) || amount <= 0) {
+          showAlert("Invalid Amount", "Please enter a valid amount");
+          return;
+        }
+
+        const account = accounts[currentAccount];
+        if (amount > account.totalDebt) {
+          showAlert("Cannot Subtract", "Cannot subtract more than total debt!");
+          return;
+        }
+
+        account.totalDebt -= amount;
+        account.transactions.unshift({
+          type: "subtract",
+          amount: amount,
+          date: new Date().toLocaleString(),
+        });
+
+        saveData();
+      }
+
+      function addDebtToPerson() {
+        const personName = document.getElementById("personName").value.trim();
+        const amount = parseFloat(
+          document.getElementById("personAmount").value,
+        );
+
+        if (!personName) {
+          showAlert("Name Required", "Please enter a person's name");
+          return;
+        }
+
+        if (isNaN(amount) || amount <= 0) {
+          showAlert("Invalid Amount", "Please enter a valid amount");
+          return;
+        }
+
+        const account = accounts[currentAccount];
+
+        if (!account.peopleDebts) {
+          account.peopleDebts = {};
+        }
+
+        if (account.peopleDebts[personName]) {
+          account.peopleDebts[personName] += amount;
+        } else {
+          account.peopleDebts[personName] = amount;
+        }
+
+        saveData();
+        updateDisplay();
+        document.getElementById("personName").value = "";
+        document.getElementById("personAmount").value = "";
+      }
+
+      function payDebtToPerson(personName) {
+        console.log("payDebtToPerson called with:", personName);
+        const account = accounts[currentAccount];
+        const debtAmount = account.peopleDebts[personName];
+        console.log("Current debt amount:", debtAmount);
+
+        showPrompt(
+          "Pay Debt",
+          `How much do you want to pay to ${personName}?\nCurrent debt: ₱${debtAmount.toFixed(2)}`,
+          "",
+          function handlePayment(paymentAmount) {
+            console.log("Payment amount entered:", paymentAmount);
+            const payment = parseFloat(paymentAmount);
+
+            if (isNaN(payment) || payment <= 0) {
+              console.log("Invalid payment amount");
+              showAlert("Invalid Amount", "Please enter a valid amount");
+              payDebtToPerson(personName); // Re-open prompt
+              return;
+            }
+
+            // Access current account fresh
+            const currentAcc = accounts[currentAccount];
+            const currentDebt = currentAcc.peopleDebts[personName];
+            console.log("Current debt from fresh account:", currentDebt);
+
+            if (payment > currentDebt) {
+              console.log("Payment exceeds debt");
+              showAlert(
+                "Invalid Payment",
+                "Payment cannot exceed debt amount of ₱" +
+                  currentDebt.toFixed(2),
+              );
+              payDebtToPerson(personName); // Re-open prompt
+              return;
+            }
+
+            // Update the debt (with floating point precision handling)
+            const newDebt = Math.round((currentDebt - payment) * 100) / 100;
+            console.log(
+              "Old debt:",
+              currentDebt,
+              "Payment:",
+              payment,
+              "New debt:",
+              newDebt,
+            );
+            currentAcc.peopleDebts[personName] = newDebt;
+
+            if (currentAcc.peopleDebts[personName] <= 0.01) {
+              console.log("Debt fully paid, deleting entry");
+              delete currentAcc.peopleDebts[personName];
+            }
+
+            console.log("Updated peoples debts:", currentAcc.peopleDebts);
+            saveData();
+            console.log("Data saved");
+            updateDisplay();
+            console.log("Display updated");
+          },
+        );
+      }
+
+      function deletePersonDebt(personName) {
+        console.log("deletePersonDebt called with:", personName);
+        const account = accounts[currentAccount];
+        console.log("Current account peoples debts:", account.peopleDebts);
+
+        showConfirm(
+          "Delete Debt",
+          `Delete all debt to ${personName}? (₱${account.peopleDebts[personName].toFixed(2)})`,
+          function deleteDebtConfirmed() {
+            console.log("deleteDebtConfirmed callback executing");
+            const currentAcc = accounts[currentAccount];
+            console.log("Deleting debt to:", personName);
+            delete currentAcc.peopleDebts[personName];
+            console.log("Updated peoples debts:", currentAcc.peopleDebts);
+            saveData();
+            console.log("Data saved");
+            updateDisplay();
+            console.log("Display updated");
+          },
+        );
+      }
+
+      function updateDisplay() {
+        // If no account selected, show empty state
+        if (!currentAccount) {
+          document.getElementById("accountLabel").textContent =
+            "No Account Selected";
+          document.getElementById("totalDebt").textContent = "$0.00";
+          document.getElementById("personDebtsList").innerHTML =
+            '<p style="color: #999; text-align: center;">Create an account first</p>';
+          document.getElementById("historyList").innerHTML =
+            '<p style="color: #999; text-align: center;">Create an account first</p>';
+          return;
+        }
+
+        const account = accounts[currentAccount];
+
+        // Initialize peopleDebts if it doesn't exist
+        if (!account.peopleDebts) {
+          account.peopleDebts = {};
+        }
+
+        // Update account label
+        document.getElementById("accountLabel").textContent =
+          account.name + " - Total Debt";
+
+        // Calculate total debt from all people debts
+        let totalDebtFromPeople = 0;
+        if (account.peopleDebts) {
+          Object.values(account.peopleDebts).forEach((amount) => {
+            totalDebtFromPeople += amount;
+          });
+        }
+        totalDebtFromPeople = Math.round(totalDebtFromPeople * 100) / 100;
+
+        // Use the greater of totalDebt or calculated peopleDebts total
+        const displayTotal = Math.max(account.totalDebt, totalDebtFromPeople);
+
+        // Update total debt display
+        document.getElementById("totalDebt").textContent =
+          "₱" + displayTotal.toFixed(2);
+
+        // Update people debts list
+        const personList = document.getElementById("personDebtsList");
+        const peopleDebtsList = Object.entries(account.peopleDebts || {});
+
+        if (peopleDebtsList.length === 0) {
+          personList.innerHTML =
+            '<p style="color: #999; text-align: center;">No debts to people yet</p>';
+        } else {
+          personList.innerHTML = peopleDebtsList
+            .map(
+              ([personName, amount], index) => `
+              <div class="person-debt-item" data-person="${personName.replace(/"/g, "&quot;")}">
+                <div class="person-debt-info">
+                  <div class="person-debt-name">${personName}</div>
+                  <div class="person-debt-amount">₱${amount.toFixed(2)}</div>
+                </div>
+                <div class="person-actions">
+                  <button class="person-btn person-btn-pay" data-action="pay" data-index="${index}">Pay</button>
+                  <button class="person-btn person-btn-delete" data-action="delete" data-index="${index}">Delete</button>
+                </div>
+              </div>
+            `,
+            )
+            .join("");
+
+          // Add event listeners
+          document.querySelectorAll(".person-actions button").forEach((btn) => {
+            btn.addEventListener("click", function (e) {
+              e.preventDefault();
+              const action = this.getAttribute("data-action");
+              const itemDiv = this.closest(".person-debt-item");
+              const personName = itemDiv.getAttribute("data-person");
+
+              if (action === "pay") {
+                payDebtToPerson(personName);
+              } else if (action === "delete") {
+                deletePersonDebt(personName);
+              }
+            });
+          });
+        }
+      }
+
+      // Allow Enter key to create account
+      document
+        .getElementById("newAccountName")
+        .addEventListener("keypress", function (e) {
+          if (e.key === "Enter") {
+            createAccount();
+          }
+        });
+
+      // Allow Enter key to add debt to person
+      document
+        .getElementById("personAmount")
+        .addEventListener("keypress", function (e) {
+          if (e.key === "Enter") {
+            addDebtToPerson();
+          }
+        });
+
+      // Initialize on load
+      loadData();
+    </script>
+  </body>
+</html>
